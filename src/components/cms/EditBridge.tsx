@@ -72,6 +72,20 @@ const escAttr = (s: string) => esc(s).replace(/"/g, "&quot;");
 const DROP = new Set(["script", "style", "iframe", "object", "embed", "template", "noscript", "svg", "math", "title"]);
 
 /** Reduce HTML to the editor's allow-list: b, strong, i, em, br, and a whose href is safe. */
+/**
+ * The site's own accent marks: the teal word (`span`) and the teal italic word (`em`). Kept in one written form whatever the browser
+ * makes of the style while typing; any other style, and any other attribute, is dropped. Studio's field route keeps the same two.
+ */
+const TEAL = new Set(["#1cc3af", "rgb(28, 195, 175)", "rgb(28,195,175)"]);
+function accentStyle(el: Element, tag: string): string | null {
+  const st = (el as HTMLElement).style;
+  if (!st || !TEAL.has(st.color.toLowerCase())) return null;
+  const props = Array.from({ length: st.length }, (_, i) => st.item(i));
+  if (tag === "span" && props.every((p) => p === "color")) return "color:#1cc3af";
+  if (tag === "em" && st.fontStyle === "italic" && props.every((p) => p === "color" || p === "font-style")) return "color:#1cc3af;font-style:italic";
+  return null;
+}
+
 export function sanitizeHtml(html: string): string {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
   const out: string[] = [];
@@ -82,6 +96,8 @@ export function sanitizeHtml(html: string): string {
     const tag = el.tagName.toLowerCase();
     if (DROP.has(tag)) return;
     if (tag === "br") { out.push("<br>"); return; }
+    const accent = tag === "span" || tag === "em" ? accentStyle(el, tag) : null;
+    if (accent) { out.push(`<${tag} style="${accent}">`); el.childNodes.forEach(walk); out.push(`</${tag}>`); return; }
     if (tag === "b" || tag === "strong" || tag === "i" || tag === "em") {
       out.push(`<${tag}>`); el.childNodes.forEach(walk); out.push(`</${tag}>`); return;
     }
