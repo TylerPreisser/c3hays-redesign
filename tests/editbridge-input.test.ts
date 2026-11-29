@@ -130,15 +130,24 @@ describe("Cmd+K link", () => {
 
 describe("keyboard: Tab and Esc", () => {
   it("Tab moves to the next field in reading order and Shift+Tab to the previous", async () => {
-    h = await mountEditor(PAGE, { mode: "edit" });
-    const [a, b, c] = ["t:hero.headline", "t:hero.body", "t:card.body"].map((p) => $(`[data-cms="${p}"]`));
-    a.focus(); a.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-    await key(a, "Tab");
-    expect(document.activeElement).toBe(b);
-    await key(b, "Tab");
-    expect(document.activeElement).toBe(c);
-    await key(c, "Tab", { shiftKey: true });
-    expect(document.activeElement).toBe(b);
+    // Tab skips stops the page does not lay out (no client rects). jsdom lays nothing out, so a connected element is given one box here.
+    const real = Element.prototype.getClientRects;
+    Element.prototype.getClientRects = function (this: Element) {
+      return (this.isConnected ? [{ x: 0, y: 0, width: 10, height: 10, top: 0, left: 0, right: 10, bottom: 10 }] : []) as unknown as DOMRectList;
+    };
+    try {
+      h = await mountEditor(PAGE, { mode: "edit" });
+      const [a, b, c] = ["t:hero.headline", "t:hero.body", "t:card.body"].map((p) => $(`[data-cms="${p}"]`));
+      a.focus(); a.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      await key(a, "Tab");
+      expect(document.activeElement).toBe(b);
+      await key(b, "Tab");
+      expect(document.activeElement).toBe(c);
+      await key(c, "Tab", { shiftKey: true });
+      expect(document.activeElement).toBe(b);
+    } finally {
+      Element.prototype.getClientRects = real;
+    }
   });
 
   it("Esc ends editing: flushes typing, blurs, keeps the page text", async () => {
