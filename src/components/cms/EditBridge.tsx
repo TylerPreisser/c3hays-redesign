@@ -136,6 +136,10 @@ export default function EditBridge() {
     let mode: BridgeMode = "view";
     let caps: Record<string, number> = {};
     let pages: { title: string; href: string }[] = [];
+    /** Phone: words are not edited there, so a press on a section with a photo behind it means the photo. */
+    let photoFirst = false;
+    /** Photo keys the editor will not change (built into the site): drawn as plain, never as buttons. */
+    let fixedImg = new Set<string>();
     let sel: { attr: string; value: string; kind: string } | null = null;
     let secSelId = "";
     let activeEl: HTMLElement | null = null;
@@ -171,6 +175,8 @@ export default function EditBridge() {
     /* ── chrome: stylesheet, ring, counter, bar, link card ── */
     let style: HTMLStyleElement | null = null;
     let ring: HTMLDivElement | null = null;
+    let fring: HTMLDivElement | null = null; // the keyboard-focus ring of a photo, a marker or a link
+    let focusEl: HTMLElement | null = null;
     let cap: HTMLDivElement | null = null;
     let bar: HTMLDivElement | null = null;
     let card: HTMLDivElement | null = null;
@@ -188,6 +194,15 @@ export default function EditBridge() {
       [data-cms]{ text-wrap: wrap !important; transition:background-color .12s ease; }
       html[data-cms-mode="edit"] [data-cms]{ cursor:text; }
       [data-cms-img], [data-cms-link]{ cursor:pointer; }
+      [data-cms-img][data-cms-fixed]{ cursor:default; }
+      [data-cms-img][data-cms-fixed]:hover::after{ display:none!important; }
+      /* keyboard focus on a photo, a marker or a link is drawn by #c3-focus-ring, a fixed element ABOVE the picture (an outline is painted
+         under the photo's own image and overlays, which is why it could not be seen) */
+      [data-cms-img]:focus, [data-cms-img]:focus-visible, [data-cms-pick]:focus, [data-cms-pick]:focus-visible, [data-cms-link]:focus-visible{ outline:none !important; }
+      #c3-focus-ring{
+        position:fixed; pointer-events:none; z-index:2147483450; display:none; box-sizing:border-box;
+        border-radius:9px; box-shadow: 0 0 0 3px #fff, 0 0 0 6px ${INK};
+      }
       /* hover: a quiet outline over the element, never over its own background and never in the way of a click */
       [data-cms]:hover::after, [data-cms-img]:hover::after, [data-cms-link]:hover::after{
         content:""; position:absolute;
@@ -252,6 +267,8 @@ export default function EditBridge() {
       document.head.appendChild(style);
       ring = document.createElement("div"); ring.id = "c3-sel-ring"; ring.setAttribute("aria-hidden", "true");
       document.body.appendChild(ring);
+      fring = document.createElement("div"); fring.id = "c3-focus-ring"; fring.setAttribute("aria-hidden", "true");
+      document.body.appendChild(fring);
       cap = document.createElement("div"); cap.id = "c3-cap"; cap.setAttribute("role", "status"); cap.setAttribute("aria-live", "polite");
       document.body.appendChild(cap);
       bar = document.createElement("div"); bar.id = "c3-toolbar"; bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Format"); bar.contentEditable = "false";
@@ -272,13 +289,13 @@ export default function EditBridge() {
       cardRemove.style.display = "none";
       card.append(cardInput, cardList, cardRemove);
       document.body.appendChild(card);
-      const loop = () => { positionRing(); ringRaf = requestAnimationFrame(loop); };
+      const loop = () => { positionRing(); positionFocusRing(); ringRaf = requestAnimationFrame(loop); };
       ringRaf = requestAnimationFrame(loop);
     };
     const dropChrome = () => {
       cancelAnimationFrame(ringRaf);
-      style?.remove(); ring?.remove(); cap?.remove(); bar?.remove(); card?.remove();
-      style = ring = cap = bar = card = cardInput = cardList = cardRemove = null;
+      style?.remove(); ring?.remove(); fring?.remove(); cap?.remove(); bar?.remove(); card?.remove();
+      style = ring = fring = cap = bar = card = cardInput = cardList = cardRemove = null;
     };
 
     /* ── selection ring ── */
@@ -306,7 +323,32 @@ export default function EditBridge() {
       ring.style.borderRadius = `${Math.max(pad < 0 ? 4 : 7, rad + pad)}px`;
       ring.style.left = `${r.left - pad}px`; ring.style.top = `${r.top - pad}px`;
       ring.style.width = `${r.width + pad * 2}px`; ring.style.height = `${r.height + pad * 2}px`;
+      ring.style.clipPath = clipUnderHeader(r.top - pad - 4, el);
       ring.style.display = "block";
+    }
+    /** A ring never draws across the site's fixed header (nav and announcement bar): what lies under it is cut off. `top` is the ring's outer top edge. */
+    const clipUnderHeader = (top: number, el: HTMLElement): string => {
+      const header = document.querySelector("header");
+      if (!header || header.contains(el)) return "none"; // the header's own logo, menu and announcement are ringed in place
+      const hd = header.getBoundingClientRect().bottom;
+      return hd > top ? `inset(${Math.ceil(hd - top)}px -20px -20px -20px)` : "none";
+    };
+    /** The ring for keyboard focus on a photo/marker: two tones (white, then ink) so it shows on any picture, kept on screen even for a full-bleed photo. */
+    function positionFocusRing() {
+      if (!fring) return;
+      const hide = () => { if (fring!.style.display !== "none") fring!.style.display = "none"; };
+      const el = focusEl;
+      if (!el || !document.contains(el) || document.activeElement !== el || (sel && selTargets().includes(el))) return hide();
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return hide();
+      const m = 7; // the two-tone ring is 6 px thick outside its box: where the photo runs past the window, the ring stays inside it
+      const l = Math.max(r.left, m), t = Math.max(r.top, m), rt = Math.min(r.right, innerWidth - m), b = Math.min(r.bottom, innerHeight - m);
+      if (rt - l < 4 || b - t < 4) return hide();
+      const rad = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+      fring.style.borderRadius = `${Math.max(7, rad)}px`;
+      fring.style.left = `${l}px`; fring.style.top = `${t}px`; fring.style.width = `${rt - l}px`; fring.style.height = `${b - t}px`;
+      fring.style.clipPath = clipUnderHeader(t - 6, el);
+      fring.style.display = "block";
     }
     const clearMarks = () => {
       document.querySelectorAll(".cms-sel").forEach((n) => n.classList.remove("cms-sel"));
@@ -325,6 +367,32 @@ export default function EditBridge() {
     const sections = () => Array.from(document.querySelectorAll<HTMLElement>("[data-section]"));
     const KIND_ATTR: Record<string, string> = { text: "data-cms", image: "data-cms-img", link: "data-cms-link", section: "data-section", pick: "data-cms-pick" };
 
+    /** How a photo is framed where it sits now: the editor draws the chosen picture the same way (how it is fitted, and which part it keeps). */
+    // the page's own words that sit over a photo (a few, as fractions of the photo), so the editor can show where the picture will sit behind them
+    const wordsOver = (el: HTMLElement): { t: string; x: number; y: number; w: number; s: number; c: string; b: number }[] => {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return [];
+      const out: { t: string; x: number; y: number; w: number; s: number; c: string; b: number }[] = [];
+      document.querySelectorAll<HTMLElement>("[data-cms]").forEach((n) => {
+        if (out.length >= 6 || el.contains(n) && n === el) return;
+        const b = n.getBoundingClientRect();
+        if (b.width < 1 || b.height < 1) return;
+        const ix = Math.max(0, Math.min(b.right, r.right) - Math.max(b.left, r.left)), iy = Math.max(0, Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top));
+        if (ix * iy < 0.6 * b.width * b.height) return;
+        const t = (n.textContent || "").replace(/\s+/g, " ").trim().slice(0, 80);
+        if (!t) return;
+        const cs = getComputedStyle(n);
+        out.push({ t, x: (b.left - r.left) / r.width, y: (b.top - r.top) / r.height, w: b.width / r.width, s: (parseFloat(cs.fontSize) || 16) / r.width, c: cs.color, b: Number(cs.fontWeight) || 400 });
+      });
+      return out;
+    };
+    const frameOf = (el: HTMLElement): { fit: string; pos: string; known: boolean } => {
+      const img = el.matches("img") ? el : el.querySelector("img");
+      const cs = getComputedStyle(img ?? el);
+      if (img) return { fit: cs.objectFit || "fill", pos: cs.objectPosition || "50% 50%", known: true };
+      // a background picture: its size and position; an element with no picture of its own (the invisible marker over a hero) is not known
+      return cs.backgroundImage && cs.backgroundImage !== "none" ? { fit: cs.backgroundSize || "cover", pos: cs.backgroundPosition || "50% 50%", known: true } : { fit: "cover", pos: "50% 50%", known: false };
+    };
     /** Select an element: ring it and tell Studio. `extra` rides along (label/href); `echo` marks an editor:select answer. */
     function select(el: HTMLElement, kind: "text" | "image" | "link" | "section" | "pick", extra: Record<string, unknown> = {}, opts: { echo?: boolean; quiet?: boolean } = {}) {
       const attr = KIND_ATTR[kind];
@@ -336,7 +404,7 @@ export default function EditBridge() {
       if (opts.quiet || (same && !opts.echo)) return;
       // a text or pick selection says what the element reads now (trimmed, spaces collapsed, capped), so Studio can show it
       const text = kind === "text" || kind === "pick" ? { text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, SELECT_TEXT_CAP) } : {};
-      post({ type: "cms:select", path: value, kind: kind === "pick" ? "text" : kind, box: boxOf(el), ...text, ...extra, ...(opts.echo ? { echo: true } : {}) });
+      post({ type: "cms:select", path: value, kind: kind === "pick" ? "text" : kind, box: boxOf(el), ...(kind === "image" ? { frame: { ...frameOf(el), words: wordsOver(el) } } : {}), ...text, ...extra, ...(opts.echo ? { echo: true } : {}) });
     }
     function clearSelection(tell: boolean) {
       const had = !!sel;
@@ -349,6 +417,7 @@ export default function EditBridge() {
     };
 
     /* ── editability (edit mode on a page that IS the draft) ── */
+    const imgTabbed = new Set<HTMLElement>();
     const ensureEditable = () => {
       const on = effMode() === "edit";
       if (on) {
@@ -358,10 +427,26 @@ export default function EditBridge() {
           if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "0"); tabAdded.add(el); }
           editable.add(el);
         });
-        picks().forEach((el) => { if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "0"); tabAdded.add(el); } });
+        // a fact shown in several places on a page (the service times) is ONE Tab stop: the first; a click on any of them still opens it
+        const pickSeen = new Set<string>();
+        picks().forEach((el) => {
+          const v = el.getAttribute("data-cms-pick") || "";
+          if (el.getClientRects().length === 0) { if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "0"); tabAdded.add(el); } return; } // the other layout's copy (the phone menu): not a stop here
+          if (pickSeen.has(v)) { if (tabAdded.has(el)) { el.removeAttribute("tabindex"); tabAdded.delete(el); } return; }
+          pickSeen.add(v);
+          if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "0"); tabAdded.add(el); }
+        });
+        // a photo is reachable by keyboard: Tab stops on it and Enter or Space opens it, as a press does
+        document.querySelectorAll<HTMLElement>("[data-cms-img]").forEach((el) => {
+          if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "0"); tabAdded.add(el); imgTabbed.add(el); }
+          if (!el.hasAttribute("role")) { el.setAttribute("role", "button"); imgTabbed.add(el); }
+          if (el.getAttribute("aria-hidden") === "true") { el.removeAttribute("aria-hidden"); } // a focusable button is not hidden from assistive tech
+          if (!el.hasAttribute("aria-label")) { el.setAttribute("aria-label", fixedImg.has(el.getAttribute("data-cms-img") || "") ? (/^g:logo/.test(el.getAttribute("data-cms-img") || "") ? "Church logo, set in the website's files" : "Photo built into the website") : "Change photo"); imgTabbed.add(el); }
+          el.toggleAttribute("data-cms-fixed", fixedImg.has(el.getAttribute("data-cms-img") || ""));
+        });
         // Tab walks the editable things in reading order: the site's own links and controls step out of the tab order.
         document.querySelectorAll<HTMLElement>(SITE_CONTROLS).forEach((el) => {
-          if (inChrome(el) || el.hasAttribute("data-cms") || el.hasAttribute("data-cms-pick") || tabWas.has(el)) return;
+          if (inChrome(el) || el.hasAttribute("data-cms") || el.hasAttribute("data-cms-pick") || el.hasAttribute("data-cms-img") || tabWas.has(el)) return;
           tabWas.set(el, el.getAttribute("tabindex"));
           el.setAttribute("tabindex", "-1");
         });
@@ -369,6 +454,8 @@ export default function EditBridge() {
         editable.forEach((el) => { el.removeAttribute("contenteditable"); if (tabAdded.has(el)) { el.removeAttribute("tabindex"); tabAdded.delete(el); } });
         editable.clear();
         picks().forEach((el) => { if (tabAdded.has(el)) { el.removeAttribute("tabindex"); tabAdded.delete(el); } });
+        imgTabbed.forEach((el) => { if (tabAdded.has(el)) { el.removeAttribute("tabindex"); tabAdded.delete(el); } el.removeAttribute("role"); el.removeAttribute("aria-label"); el.removeAttribute("data-cms-fixed"); });
+        imgTabbed.clear();
         tabWas.forEach((was, el) => { if (was === null) el.removeAttribute("tabindex"); else el.setAttribute("tabindex", was); });
         tabWas.clear();
       }
@@ -393,8 +480,17 @@ export default function EditBridge() {
       const img = (el.tagName === "IMG" ? el : el.querySelector("img")) as HTMLImageElement | null;
       if (img && img.getAttribute("src") !== src) { img.removeAttribute("srcset"); img.removeAttribute("sizes"); img.setAttribute("src", src); }
     };
+    const shimPos: Record<string, string> = {};
+    const applyPosTo = (el: HTMLElement, pos: string) => {
+      const img = (el.tagName === "IMG" ? el : el.querySelector("img")) as HTMLImageElement | null;
+      if (!img) return;
+      if (img.dataset.cmsPos0 === undefined) img.dataset.cmsPos0 = img.style.objectPosition || "";
+      const want = pos || img.dataset.cmsPos0;
+      if (img.style.objectPosition !== want) img.style.objectPosition = want;
+    };
     const observer = new MutationObserver(() => {
       for (const [p, src] of Object.entries(shimImg)) byAttr("data-cms-img", p).forEach((el) => applyImgTo(el, src));
+      for (const [p, pos] of Object.entries(shimPos)) byAttr("data-cms-img", p).forEach((el) => applyPosTo(el, pos));
       if (sel) { stamp(); positionRing(); }
       ensureAnchored(); ensureEditable();
     });
@@ -510,6 +606,9 @@ export default function EditBridge() {
       let rect: DOMRect | null = null;
       try { rect = f.range.getBoundingClientRect(); } catch { rect = null; }
       if (!rect || (rect.width === 0 && rect.height === 0)) rect = f.el.getBoundingClientRect();
+      // the words scrolled out of the window (or under the header): the bar does not stay behind, pinned over the page; it is back with the words
+      const hd = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      if (rect.bottom < hd + 4 || rect.top > innerHeight - 4) { if (!card || card.style.display !== "flex") hideBar(); return; }
       bar.style.display = "flex";
       const bw = bar.offsetWidth || 150;
       let top = rect.top - (bar.offsetHeight || 38) - 10;
@@ -638,9 +737,30 @@ export default function EditBridge() {
     /* ── events on the page ── */
     const ownerAnchors = (t: HTMLElement) => t.closest("a,button") as HTMLElement | null;
 
+    let kbdNav = false; // the last thing a person did in the page was press a key (not a click)
+    function ensureVisible(el: HTMLElement) {
+      const hd = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      const top = Math.max(0, hd) + 12, bot = innerHeight - 14;
+      const b = el.getBoundingClientRect();
+      const fits = b.height <= bot - top;
+      const placed = fits ? b.top >= top && b.bottom <= bot : b.top < bot - (bot - top) * 0.2 && b.bottom > top + (bot - top) * 0.2;
+      if (placed) return;
+      window.scrollTo({ top: Math.max(0, scrollY + (fits ? b.top + b.height / 2 - (top + bot) / 2 : b.top - top)), behavior: "instant" as ScrollBehavior });
+    }
     const onFocusIn = (e: FocusEvent) => {
       if (inChrome(e.target)) return;
       const pk = pickOf(e.target);
+      const ph = (e.target as HTMLElement | null)?.closest?.("[data-cms-img]") as HTMLElement | null;
+      // a photo, a marker or a link takes the keyboard-focus ring; the ring of the words before it goes (never two places lit)
+      if (!fieldOf(e.target) && (ph || pk)) {
+        focusEl = ph || pk;
+        activeEl = null; if (cap) cap.style.display = "none"; hideBar(); // the counter and the format bar belong to the words just left
+        if (sel && sel.kind === "text") clearSelection(true);
+        positionFocusRing();
+      } else focusEl = null;
+      // by keyboard, whatever took focus is brought fully into view, clear of the fixed header (words, photos and markers alike)
+      const tgt = (fieldOf(e.target) || ph || pk) as HTMLElement | null;
+      if (tgt && effMode() === "edit" && (!fieldOf(e.target) ? tgt.matches(":focus-visible") : kbdNav)) ensureVisible(tgt);
       // a pick marker is selected by a click or Enter/Space, never by focus alone (Tab onto it, or a focus that follows a click)
       if (pk && !fieldOf(e.target)) return;
       const el = fieldOf(e.target);
@@ -652,6 +772,7 @@ export default function EditBridge() {
       updateCounter(el);
     };
     const onFocusOut = (e: FocusEvent) => {
+      if (focusEl && !(e.relatedTarget && focusEl.contains(e.relatedTarget as Node))) { focusEl = null; positionFocusRing(); }
       const el = fieldOf(e.target);
       if (!el) return;
       flushEl(el);
@@ -734,7 +855,7 @@ export default function EditBridge() {
       if (inChrome(e.target)) return;
       const tgt = e.target as HTMLElement;
       const em = effMode();
-      const text = tgt?.closest?.("[data-cms]") as HTMLElement | null;
+      let text = tgt?.closest?.("[data-cms]") as HTMLElement | null;
       if (mode === "visitor") {
         // see the page as a visitor does, but never leave it: the canvas must keep its token
         const a = tgt?.closest?.("a") as HTMLAnchorElement | null;
@@ -748,8 +869,23 @@ export default function EditBridge() {
         select(pk, "pick");
         return;
       }
-      const img = tgt?.closest?.("[data-cms-img]") as HTMLElement | null;
+      let img = tgt?.closest?.("[data-cms-img]") as HTMLElement | null;
       const link = tgt?.closest?.("[data-cms-link]") as HTMLElement | null;
+      // A page-top photo sits UNDER the section's text layer, so a press on the empty part of that layer lands on the layer, not the
+      // photo. When the press is not on words, a link or a button, the photo under the pointer is the one meant.
+      if (!img && !text && !link && !tgt?.closest?.("a,button,input,textarea,select,[data-cms-pick]") && typeof document.elementsFromPoint === "function") {
+        for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+          const hit = (el as HTMLElement).closest?.("[data-cms-img]") as HTMLElement | null;
+          if (hit) { img = hit; break; }
+        }
+      }
+      // On a phone the words are not edited, so a press on words over a photo means the photo.
+      if (photoFirst && em === "edit" && text && !link && !tgt?.closest?.("a,button,input,textarea,select,[data-cms-pick]") && typeof document.elementsFromPoint === "function") {
+        for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+          const hit = (el as HTMLElement).closest?.("[data-cms-img]") as HTMLElement | null;
+          if (hit) { img = hit; text = null; break; }
+        }
+      }
       if (img && !text) {
         e.preventDefault(); e.stopPropagation();
         select(img, "image");
@@ -776,6 +912,7 @@ export default function EditBridge() {
       if (ownerAnchors(tgt)) { e.preventDefault(); e.stopPropagation(); }
     };
     const onDocMouseDown = (e: MouseEvent) => {
+      kbdNav = false;
       if (inChrome(e.target)) return;
       const t = e.target as HTMLElement;
       if (!t?.closest?.("[data-cms]")) hideBar();
@@ -795,7 +932,10 @@ export default function EditBridge() {
       const cs = getComputedStyle(el);
       return cs.display !== "none" && cs.visibility !== "hidden";
     };
+    /** A photo marker may be an empty aria-hidden layer (the shared hero): it is still a stop, so only real hiding counts. */
+    const shown = (el: HTMLElement) => { const cs = getComputedStyle(el); return cs.display !== "none" && cs.visibility !== "hidden"; };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Tab") kbdNav = true;
       const em = effMode();
       const k = e.key;
       // Studio owns these: with focus inside the page they would otherwise be lost to the browser (or save the page as a file).
@@ -806,8 +946,10 @@ export default function EditBridge() {
         return;
       }
       if ((k === "Enter" || k === " ") && em === "edit" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const ph = (document.activeElement as HTMLElement | null)?.closest?.("[data-cms-img]") as HTMLElement | null;
+        if (ph && !fieldOf(document.activeElement)) { e.preventDefault(); sel = null; select(ph, "image", { key: true }); return; }
         const pk = pickOf(document.activeElement);
-        if (pk && !fieldOf(document.activeElement)) { e.preventDefault(); sel = null; select(pk, "pick"); return; }
+        if (pk && !fieldOf(document.activeElement)) { e.preventDefault(); sel = null; select(pk, "pick", { key: true }); return; }
       }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (k === "k" || k === "K")) {
         if (em === "edit" && selectedFieldRange()) { e.preventDefault(); openLinkCard(); }
@@ -832,17 +974,24 @@ export default function EditBridge() {
         return;
       }
       if (k === "Tab" && em === "edit" && !e.ctrlKey && !e.metaKey && !e.altKey && !inChrome(e.target)) {
-        const cur = fieldOf(document.activeElement);
+        // One reading order for everything a person can edit: words, photos and the select-only markers, as the page lays them out.
+        const act = document.activeElement as HTMLElement | null;
+        const stopOf = (n: HTMLElement | null): HTMLElement | null => (n ? fieldOf(n) ?? (n.closest?.("[data-cms-img]") as HTMLElement | null) ?? pickOf(n) : null);
+        const cur = stopOf(act);
         if (!cur) return;
-        const list = fields().filter((f) => editable.has(f) && visible(f));
-        const i = list.indexOf(cur);
-        const next = list[i + (e.shiftKey ? -1 : 1)];
-        if (i < 0 || !next) return; // past the first or last field: let focus leave the page
+        const stops = Array.from(document.querySelectorAll<HTMLElement>("[data-cms],[data-cms-img],[data-cms-pick]"))
+          .filter((n) => (n.hasAttribute("data-cms") ? editable.has(n) && visible(n) : n.getAttribute("tabindex") === "0" && (n.hasAttribute("data-cms-img") ? shown(n) : visible(n))) && n.getClientRects().length > 0 && (n === cur || !n.contains(cur)))
+          .sort((x, y) => (x === y ? 0 : x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+        const i = stops.indexOf(cur);
+        const next = stops[i + (e.shiftKey ? -1 : 1)];
+        if (i < 0 || !next) return; // past the first or last stop: let focus leave the page
         e.preventDefault();
         flushAll();
         next.focus({ preventScroll: false });
-        const r = document.createRange(); r.selectNodeContents(next);
-        const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r);
+        if (next.hasAttribute("data-cms")) {
+          const r = document.createRange(); r.selectNodeContents(next);
+          const sl = window.getSelection(); sl?.removeAllRanges(); sl?.addRange(r);
+        } else window.getSelection()?.removeAllRanges();
         return;
       }
       if (e.altKey && (k === "ArrowUp" || k === "ArrowDown") && em === "edit" && secSelId && !fieldOf(document.activeElement)) {
@@ -854,7 +1003,16 @@ export default function EditBridge() {
         post({ type: "cms:section", op: "move", id: secSelId, index: j });
       }
     };
-    const onScroll = () => { positionRing(); updateBar(); if (activeEl) updateCounter(activeEl); };
+    // the editor folds its own page tools while the page is scrolled down: say which way, once per change
+    let lastY = window.scrollY, lastDir = "";
+    const tellScroll = () => {
+      const y = window.scrollY, d = y - lastY;
+      if (Math.abs(d) < 24 && y >= 40) return;
+      const dir = y < 40 ? "top" : d > 0 ? "down" : "up";
+      lastY = y;
+      if (dir !== lastDir) { lastDir = dir; post({ type: "cms:scroll", dir, y: Math.round(y) }); }
+    };
+    const onScroll = () => { positionRing(); updateBar(); tellScroll(); if (activeEl && document.activeElement === activeEl) updateCounter(activeEl); };
     const onResize = () => { positionRing(); updateBar(); };
     const onHide = () => flushAll();
     const onVis = () => { if (document.visibilityState === "hidden") flushAll(); };
@@ -915,6 +1073,8 @@ export default function EditBridge() {
             for (const [k, v] of Object.entries(d.caps as Record<string, unknown>)) if (typeof v === "number" && Number.isFinite(v) && v > 0) next[k.slice(0, 200)] = Math.floor(v);
             caps = next;
           }
+          photoFirst = d.photoFirst === true;
+          if (Array.isArray(d.fixed)) fixedImg = new Set((d.fixed as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 100));
           if (Array.isArray(d.pages)) {
             pages = (d.pages as unknown[]).slice(0, 200).flatMap((p) => {
               const o = p as { title?: unknown; href?: unknown };
@@ -934,6 +1094,12 @@ export default function EditBridge() {
           // bring it into view first, so the box we answer with is where the person will see it
           try { hit.el.scrollIntoView({ block: "nearest" }); } catch { /* old engine */ }
           select(hit.el, hit.kind, hit.kind === "text" ? textExtra(hit.el) : {}, { echo: true });
+          // the section rail pressed from the keyboard: the keyboard goes into the section, to its first stop
+          if (hit.kind === "section" && d.focusIn === true && effMode() === "edit") {
+            const first = Array.from(hit.el.querySelectorAll<HTMLElement>("[data-cms],[data-cms-img],[data-cms-pick]")).find((n) => n.getAttribute("tabindex") === "0" && n.getClientRects().length > 0 && (n.hasAttribute("data-cms") ? editable.has(n) : true));
+            if (first) { kbdNav = true; first.focus({ preventScroll: true }); ensureVisible(first); }
+            return;
+          }
           if (hit.kind === "text" && effMode() === "edit" && editable.has(hit.el)) {
             hit.el.focus({ preventScroll: true });
             setCaretAt(hit.el, textLen(hit.el));
@@ -949,6 +1115,14 @@ export default function EditBridge() {
     };
 
     function applyValue(path: string, value: unknown) {
+      // a framing: where the picture sits inside its frame ("x% y%"), or the page's own framing again when cleared
+      if (path.startsWith("pos:")) {
+        const key = path.slice(4);
+        const pos = typeof value === "string" && /^\d{1,3}(\.\d+)?% \d{1,3}(\.\d+)?%$/.test(value) ? value : "";
+        if (pos) shimPos[key] = pos; else delete shimPos[key];
+        byAttr("data-cms-img", key).forEach((el) => applyPosTo(el, pos));
+        return;
+      }
       // text: a string of HTML, reduced to the allow-list
       if (typeof value === "string") {
         const html = sanitizeHtml(value);
