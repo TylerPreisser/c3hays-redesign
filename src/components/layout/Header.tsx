@@ -216,7 +216,8 @@ export default function Header({ globals = {}, menu = null, announcements = [] }
           },
         }
       : {};
-    const parentCls = `nav-link-underline flex items-center gap-1 ${padClass} py-2 text-xs font-semibold uppercase tracking-[0.12em] transition-colors duration-200`;
+    // An entry that opens a dropdown has its chevron and panel as the hover cue; only a plain link gets the underline sweep.
+    const parentCls = `${hasKids ? "" : "nav-link-underline "}flex items-center gap-1 ${padClass} py-2 text-xs font-semibold uppercase tracking-[0.12em] transition-colors duration-200`;
     return (
       <li key={entry.key} className="relative" {...hoverProps}>
         {entry.href ? (
