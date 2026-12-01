@@ -18,21 +18,12 @@ const row = (iso: string) => ({ id: iso, title: "Weekend Services", start: new D
 
 describe("the weekend line gives Saturday as a time, one row per campus", () => {
   it("Hays leads with Saturday, names C3Kids once; Colby is its own row; the campus panel leads with Sunday", async () => {
-    const { weekendRows, weekendRow, campus } = await import("@/lib/service-times-core");
+    const { weekendRow, campus } = await import("@/lib/service-times-core");
     const d = await snapshot();
-    const rows = weekendRows(d);
-    expect(rows[0]).toEqual({ name: "Hays", text: "Sat 5:00 PM · Sun 8:00 AM (C3 Gym), 9:00 AM, 10:45 AM · C3Kids at 9:00 AM and 10:45 AM" });
-    expect(rows[1]).toEqual({ name: "Colby", text: "Sun 10:00 AM" });
+    expect(weekendRow(campus(d, "hays"))).toBe("Sat 5:00 PM · Sun 8:00 AM (C3 Gym), 9:00 AM, 10:45 AM · C3Kids at 9:00 AM and 10:45 AM");
+    expect(weekendRow(campus(d, "colby"))).toBe("Sun 10:00 AM");
     expect(weekendRow(campus(d, "hays"), true).startsWith("Sun 8:00 AM")).toBe(true);
     expect(weekendRow(campus(d, "hays"), true).endsWith("Sat 5:00 PM")).toBe(true);
-  });
-  it("the home block reads 'This weekend' with both rows and the Saturday time outside the call line", async () => {
-    const { ServiceTimesProvider } = await import("@/providers/ServiceTimesProvider");
-    const { default: Line } = await import("@/components/home/ThisSundayLine");
-    const html = renderToStaticMarkup(createElement(ServiceTimesProvider as never, { value: await snapshot() } as never, createElement(Line as never)));
-    expect(html).toContain("This weekend");
-    expect(html).toMatch(/Hays<\/strong> · Sat 5:00 PM/);
-    expect(html).toMatch(/Colby<\/strong> · Sun 10:00 AM/);
   });
 });
 

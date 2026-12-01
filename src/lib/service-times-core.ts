@@ -206,11 +206,6 @@ export const slotMinutes = (time: string): number => {
   const m = /^(\d{1,2}):(\d{2}) ([AP])M$/.exec(time);
   return m ? ((Number(m[1]) % 12) + (m[3] === "P" ? 12 : 0)) * 60 + Number(m[2]) : 0;
 };
-/** The start minute of the last Sunday service of any campus, or null when there is none. */
-export function lastSundayStart(d: ServiceTimesData): number | null {
-  const all = d.campuses.flatMap((c) => c.services.filter((x) => x.day === "Sunday").flatMap((x) => x.slots.map((y) => slotMinutes(y.time))));
-  return all.length ? Math.max(...all) : null;
-}
 
 /** That one day's own times from the record, for a Weekend Services row: Saturday gives the Saturday times, Sunday the Sunday services of every campus. "" for any other day. */
 export function weekendDayLine(d: ServiceTimesData, weekday: number): string {
@@ -229,7 +224,7 @@ const roomOnly = (x: Slot): string => (x.room ? `${x.time} (${x.room})` : x.time
 /**
  * One campus's weekend as a short line from the record: "Sat 5:00 PM · Sun 8:00 AM (C3 Gym), 9:00 AM, 10:45 AM · C3Kids at 9:00 AM and 10:45 AM".
  * C3Kids is named once, after the Sunday times, never "(with C3Kids)" on each. `sundayFirst` leads with Sunday (the campus menu);
- * otherwise the days keep the record's order (the weekend line). "" when the campus has no times.
+ * otherwise the days keep the record's order. "" when the campus has no times.
  */
 export function weekendRow(c: CampusTimes, sundayFirst = false): string {
   const days = c.services.map((s) => ({ day: s.day, text: `${s.day.slice(0, 3)} ${s.slots.map(roomOnly).join(", ")}`, kids: s.slots.filter((x) => x.kids).map((x) => x.time) }));
@@ -241,10 +236,6 @@ export function weekendRow(c: CampusTimes, sundayFirst = false): string {
   }
   return parts.join(" \u00b7 ");
 }
-/** The weekend line's rows, one per campus: [{ name: "Hays", text: "Sat 5:00 PM \u00b7 Sun ..." }, { name: "Colby", text: "Sun 10:00 AM" }]. */
-export const weekendRows = (d: ServiceTimesData): Array<{ name: string; text: string }> =>
-  d.campuses.map((c) => ({ name: c.name, text: weekendRow(c) })).filter((r) => r.text);
-
 /** The clock minute (0-1439) when the last service of a weekday (0 Sunday, 6 Saturday) starts at any campus, or null when there is none. */
 export function lastStartOfWeekday(d: ServiceTimesData, weekday: number): number | null {
   const day = weekday === 0 ? "Sunday" : weekday === 6 ? "Saturday" : "";
