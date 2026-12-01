@@ -27,9 +27,11 @@ export default function AnnouncementBar({
     } catch {}
   }, [announcement.id]);
   if (closed) return null;
+  // The line keeps the container's side margins (auto), so it stays in the middle of the bar when the window is wider than the
+  // container. The room kept for the close button is the same on both sides, so the words sit in the middle with it too.
   return (
     <div role="region" aria-label="Announcement" data-announcement {...pickAttrs} style={{ background: "#0f3f3a", color: "#fff", position: "relative" }}>
-      <p className="container-c3 body-sm announcement-line" style={{ margin: 0, padding: "0.2rem 0", paddingRight: canDismiss ? "2.75rem" : undefined, display: "flex", flexWrap: "wrap", gap: "0.1rem 0.75rem", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+      <p className="container-c3 body-sm announcement-line" style={{ margin: "0 auto", padding: "0.2rem 0", paddingInline: canDismiss ? "2.75rem" : undefined, display: "flex", flexWrap: "wrap", gap: "0.1rem 0.75rem", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
         {announcement.eyebrow && <span className="announcement-extra" data-announcement-eyebrow style={{ color: "rgba(255,255,255,0.86)" }}>{announcement.eyebrow}</span>}
         <strong>{announcement.title}</strong>
         {announcement.body && <span className="announcement-extra" style={{ color: "rgba(255,255,255,0.86)" }}>{announcement.body}</span>}
